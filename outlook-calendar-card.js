@@ -1,5 +1,16 @@
 const CARD_TRANSLATIONS = {
   "en": {
+    "check_absence": "What will I miss?",
+    "absence_hint": "Choose the first and last day (both included). Check calendars before planning a trip or another multi-day event.",
+    "last_day": "Last day (inclusive)",
+    "check_range": "Check dates",
+    "absence_calendars": "Calendars to check",
+    "absence_clear": "No overlapping events found in the checked calendars.",
+    "absence_conflicts": "Events during this period",
+    "absence_incomplete": "The check is incomplete. Some calendars could not be read.",
+    "absence_scope": "Only selected calendars are checked. Decide which events you can miss.",
+    "absence_create": "Plan an event for these dates",
+    "error_absence_dates": "Choose a valid first and last day. The last day cannot be before the first.",
     "add_event": "Add event",
     "error_edit_unsupported": "This calendar does not support editing events.",
     "error_create_unsupported": "This calendar does not support adding events.",
@@ -113,6 +124,17 @@ const CARD_TRANSLATIONS = {
     "two_weeks": "2 weeks"
   },
   "ru": {
+    "check_absence": "Что я пропущу?",
+    "absence_hint": "Выберите первый и последний день (включительно). Проверьте календари перед планированием поездки или другого многодневного события.",
+    "last_day": "Последний день (включительно)",
+    "check_range": "Проверить даты",
+    "absence_calendars": "Какие календари проверить",
+    "absence_clear": "В проверенных календарях нет событий, пересекающихся с этим периодом.",
+    "absence_conflicts": "События за этот период",
+    "absence_incomplete": "Проверка неполная. Некоторые календари не удалось прочитать.",
+    "absence_scope": "Проверяются только выбранные календари. Решение о том, какие события можно пропустить, остаётся за вами.",
+    "absence_create": "Запланировать событие на эти даты",
+    "error_absence_dates": "Укажите корректные первый и последний дни. Последний день не может быть раньше первого.",
     "add_event": "Добавить событие",
     "error_edit_unsupported": "Этот календарь не поддерживает редактирование событий.",
     "error_create_unsupported": "Этот календарь не поддерживает добавление событий.",
@@ -226,6 +248,17 @@ const CARD_TRANSLATIONS = {
     "two_weeks": "2 недели"
   },
   "fr": {
+    "check_absence": "Que vais-je manquer ?",
+    "absence_hint": "Choisissez le premier et le dernier jour (inclus). Vérifiez les calendriers avant de planifier un voyage ou un autre événement de plusieurs jours.",
+    "last_day": "Dernier jour (inclus)",
+    "check_range": "Vérifier les dates",
+    "absence_calendars": "Calendriers à vérifier",
+    "absence_clear": "Aucun événement ne chevauche cette période dans les calendriers vérifiés.",
+    "absence_conflicts": "Événements pendant cette période",
+    "absence_incomplete": "La vérification est incomplète. Certains calendriers sont inaccessibles.",
+    "absence_scope": "Seuls les calendriers sélectionnés sont vérifiés. À vous de décider quels événements vous pouvez manquer.",
+    "absence_create": "Planifier un événement à ces dates",
+    "error_absence_dates": "Choisissez des dates valides. Le dernier jour ne peut pas précéder le premier.",
     "add_event": "Ajouter un événement",
     "error_edit_unsupported": "Ce calendrier ne permet pas de modifier les événements.",
     "error_create_unsupported": "Ce calendrier ne permet pas d’ajouter des événements.",
@@ -340,7 +373,7 @@ const CARD_TRANSLATIONS = {
   }
 };
 
-const CARD_VERSION = "2026.11.11.3";
+const CARD_VERSION = "2026.12.01.1";
 
 const EVENT_ICON_UNICODE = Object.freeze({
   "mdi:drama-masks": "🎭",
@@ -994,6 +1027,7 @@ class OutlookCalendarCard extends HTMLElement {
     o += `<button type="button" data-view="two-weeks" aria-label="${this._escapeHtml(this._text("two_weeks"))}" style="background:var(--primary-background-color);color:var(--primary-text-color);border:1px solid var(--divider-color);border-radius:6px;padding:2px 8px;cursor:pointer;">${this._escapeHtml(this._text("two_weeks"))}</button>`;
     o += `<button type="button" data-view="month" aria-label="${this._escapeHtml(labelMonth)}" style="background:var(--primary-background-color);color:var(--primary-text-color);border:1px solid var(--divider-color);border-radius:6px;padding:2px 8px;cursor:pointer;">${this._escapeHtml(labelMonth)}</button>`;
     o += `</div>`;
+    o += `<button type="button" data-action="check-absence" style="background:var(--primary-background-color);color:var(--primary-text-color);border:1px solid var(--divider-color);border-radius:6px;padding:4px 8px;cursor:pointer;">${this._escapeHtml(this._text("check_absence"))}</button>`;
     const addLabel = this._text("add_event");
     o += `<button type="button" data-action="add" aria-label="${addLabel}" title="${addLabel}" ${this._writableCalendars().length ? "" : "disabled"} style="background:var(--primary-color);color:var(--text-primary-color, white);border:0;border-radius:6px;padding:4px 8px;cursor:pointer;">+</button>`;
     o += `</div>`;
@@ -1040,6 +1074,7 @@ class OutlookCalendarCard extends HTMLElement {
         }
       };
     });
+    this.querySelector('[data-action="check-absence"]').onclick = () => this._openAbsenceDialog();
     const add = this.querySelector('[data-action="add"]');
     if (add) add.onclick = () => this._openEventDialog();
     const prev = this.querySelector('[data-action="prev"]');
@@ -1210,6 +1245,139 @@ class OutlookCalendarCard extends HTMLElement {
       }
       return { ...parsed, summary: event.summary || "", entity };
     });
+  }
+
+  async _checkAbsence(firstDay, lastDay, entities) {
+    const parseDay = value => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(value || "")) return null;
+      const date = new Date(`${value}T00:00:00`);
+      return Number.isFinite(date.getTime()) && this._localDateValue(date, true) === value ? date : null;
+    };
+    const start = parseDay(firstDay), last = parseDay(lastDay);
+    if (!start || !last || last < start) throw new Error(this._text("error_absence_dates"));
+    const calendars = [...new Set(entities)];
+    if (!calendars.length) throw new Error(this._text("error_calendar_required"));
+    const end = new Date(last);
+    end.setDate(end.getDate() + 1);
+    const results = await Promise.allSettled(calendars.map(entity => this._readPlanningCalendar(entity, start, end)));
+    const events = [], failures = [];
+    results.forEach((result, index) => {
+      if (result.status === "fulfilled") {
+        events.push(...result.value.filter(event => event.start < end && event.end > start));
+      } else {
+        failures.push({ entity: calendars[index], message: result.reason?.message || String(result.reason) });
+      }
+    });
+    events.sort((a, b) => a.start - b.start || a.end - b.end || a.entity.localeCompare(b.entity));
+    return { start, end, calendars, events, failures };
+  }
+
+  _openAbsenceDialog() {
+    if (this.querySelector("dialog")) return;
+    const dialog = document.createElement("dialog");
+    dialog.dataset.absence = "true";
+    dialog.style.cssText = "background:var(--card-background-color,white);color:var(--primary-text-color);border:1px solid var(--divider-color);border-radius:12px;padding:20px;width:min(760px,calc(100vw - 24px));max-height:90vh;overflow:auto;box-sizing:border-box;";
+    const t = key => `__HA_CALENDAR_I18N_${key}__`;
+    const escape = value => this._escapeHtml(value);
+    const initial = this._localDateValue(this._getActiveDate(), true);
+    dialog.innerHTML = `<form style="display:grid;gap:14px;">
+      <h2 style="margin:0;">${t("check_absence")}</h2><div>${t("absence_hint")}</div>
+      <div style="display:flex;flex-wrap:wrap;gap:14px;">
+        <label>${t("start")} <input name="firstDay" type="date" value="${initial}" required></label>
+        <label>${t("last_day")} <input name="lastDay" type="date" value="${initial}" required></label>
+      </div>
+      <fieldset style="border:1px solid var(--divider-color);min-width:0;"><legend>${t("absence_calendars")}</legend>
+        <div style="max-height:180px;overflow:auto;">${this._allCalendarEntities().map(entity => `<label style="display:block;margin:6px 0;"><input type="checkbox" name="calendar" value="${escape(entity)}" checked> ${escape(this._calendarName(entity))}</label>`).join("")}</div>
+      </fieldset>
+      <small>${t("absence_scope")}</small>
+      <div data-absence-error role="alert" hidden></div>
+      <div data-absence-results role="status" hidden></div>
+      <div style="display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;">
+        <button type="button" data-close>${t("cancel")}</button>
+        <button type="submit">${t("check_range")}</button>
+        <button type="button" data-create-absence hidden>${t("absence_create")}</button>
+      </div>
+    </form>`;
+    const translate = this._bindDialogTranslations(dialog);
+    const form = dialog.querySelector("form");
+    const result = dialog.querySelector("[data-absence-results]");
+    const error = dialog.querySelector("[data-absence-error]");
+    const create = dialog.querySelector("[data-create-absence]");
+    let report = null, busy = false;
+    const renderReport = () => {
+      if (!report) return;
+      const date = (value, allDay) => value.toLocaleString(this._locale(), allDay
+        ? { dateStyle: "medium" } : { dateStyle: "medium", timeStyle: "short", ...this._timeFormatOptions() });
+      result.innerHTML = `${report.failures.length ? `<p><strong>${escape(this._text("absence_incomplete"))}</strong></p><ul>${report.failures.map(failure => `<li>${escape(this._calendarName(failure.entity))}: ${escape(failure.message)}</li>`).join("")}</ul>` : ""}
+        ${report.events.length ? `<strong>${escape(this._text("absence_conflicts"))}: ${report.events.length}</strong>
+        <ul style="padding-left:22px;">${report.events.map(event => {
+          const last = new Date(event.end);
+          if (event.allDay) last.setDate(last.getDate() - 1);
+          const title = this._parseEventTitle(event.summary);
+          return `<li style="margin:10px 0;"><div>${this._renderEventSummary(title)}</div><small>${escape(date(event.start, event.allDay))} → ${escape(date(last, event.allDay))}${event.allDay ? ` (${escape(this._text("all_day"))})` : ""} · ${escape(this._calendarName(event.entity))}</small></li>`;
+        }).join("")}</ul>` : report.failures.length ? "" : `<p>${escape(this._text("absence_clear"))}</p>`}`;
+      result.hidden = false;
+      create.hidden = !this._writableCalendars().length;
+    };
+    const refreshLanguage = () => { translate(); renderReport(); };
+    this._refreshDialogLanguage = refreshLanguage;
+    const close = () => {
+      if (busy) return;
+      dialog.close();
+      dialog.remove();
+      if (this._refreshDialogLanguage === refreshLanguage) this._refreshDialogLanguage = null;
+      this.querySelector('[data-action="check-absence"]')?.focus();
+    };
+    dialog.querySelector("[data-close]").onclick = close;
+    dialog.addEventListener("cancel", event => { event.preventDefault(); close(); });
+    const invalidate = () => {
+      report = null;
+      result.hidden = true;
+      error.hidden = true;
+      create.hidden = true;
+    };
+    form.addEventListener("input", invalidate);
+    form.addEventListener("change", invalidate);
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (busy) return;
+      invalidate();
+      const first = form.elements.firstDay.value, last = form.elements.lastDay.value;
+      const entities = Array.from(form.querySelectorAll('input[name="calendar"]:checked'), input => input.value);
+      busy = true;
+      dialog.setAttribute("aria-busy", "true");
+      form.querySelectorAll("input,button").forEach(control => { control.disabled = true; });
+      result.textContent = this._text("preparing_events");
+      result.hidden = false;
+      try {
+        report = await this._checkAbsence(first, last, entities);
+        renderReport();
+      } catch (err) {
+        result.hidden = true;
+        error.textContent = err?.message || String(err);
+        error.hidden = false;
+      } finally {
+        busy = false;
+        dialog.removeAttribute("aria-busy");
+        form.querySelectorAll("input,button").forEach(control => { control.disabled = false; });
+      }
+    };
+    create.onclick = () => {
+      if (!report || busy) return;
+      const range = report;
+      close();
+      this._openEventDialog();
+      const eventForm = this.querySelector("dialog form");
+      if (!eventForm) return;
+      eventForm.elements.allDay.click();
+      eventForm.elements.start.value = this._localDateValue(range.start, true);
+      eventForm.elements.end.value = this._localDateValue(range.end, true);
+      eventForm.elements.end.dispatchEvent(new Event("input", { bubbles: true }));
+      eventForm.elements.summary.focus();
+    };
+    this.appendChild(dialog);
+    dialog.showModal();
+    form.elements.firstDay.focus();
   }
 
   async _planEventSeries(values) {

@@ -1160,7 +1160,7 @@ test('dialog columns keep event fields, planning and persistent actions in separ
   assert.ok(form.querySelector('[name="destination"]').closest('.calendar-choice-list'));
   assert.equal(form.querySelector('[data-dialog-body]').contains(form.querySelector('[type="submit"]')), false);
   assert.ok(form.querySelector('[type="submit"]').closest('[data-dialog-actions]'));
-  assert.match(form.querySelector('[data-card-version]').textContent, /2026\.11\.11\.3/);
+  assert.match(form.querySelector('[data-card-version]').textContent, /2026\.12\.01\.1/);
   dom.window.close();
 });
 
@@ -1273,5 +1273,148 @@ test('two-week navigation crosses year boundaries and Today returns to the curre
   assert.equal(card._localDateValue(card._getViewRange().start, true), '2026-12-28');
   card._goToday();
   assert.equal(card._getViewRange().start.getTime(), card._getWeekStart(new Date()).getTime());
+  dom.window.close();
+});
+
+test('absence check includes both selected days and excludes touching boundaries', async () => {
+  const { card, dom } = setup();
+  const calls = [];
+  const event = (summary, start, end) => ({ summary, start: { dateTime: start }, end: { dateTime: end } });
+  card._hass.callApi = async (_method, path) => {
+    calls.push(path);
+    return [
+      event('Before', '2026-11-09T12:00', '2026-11-11T00:00'),
+      event('After', '2026-11-14T00:00', '2026-11-14T01:00'),
+      event('Last evening', '2026-11-13T23:00', '2026-11-14T00:00'),
+      event('Spanning', '2026-11-10T12:00', '2026-11-15T12:00'),
+      { summary: 'All day', start: { date: '2026-11-12' }, end: { date: '2026-11-13' } }
+    ];
+  };
+  const report = await card._checkAbsence('2026-11-11', '2026-11-13', ['calendar.readonly', 'calendar.readonly']);
+  assert.deepEqual(Array.from(report.events, e => e.summary), ['Spanning', 'All day', 'Last evening']);
+  assert.equal(report.failures.length, 0);
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0].startsWith('calendars/calendar.readonly?'));
+  const query = new URLSearchParams(calls[0].split('?')[1]);
+  assert.equal(query.get('start'), new Date(2026, 10, 11).toISOString());
+  assert.equal(query.get('end'), new Date(2026, 10, 14).toISOString());
+  dom.window.close();
+});
+
+test('absence check permits a single day, validates dates, and reports unreadable calendars', async () => {
+  const { card, dom } = setup();
+  let requests = 0;
+  card._hass.callApi = async (_method, path) => {
+    requests++;
+    if (path.includes('calendar.readonly?')) throw new Error('Access denied');
+    return [];
+  };
+  for (const [first, last, entities] of [
+    ['2026-11-12', '2026-11-11', ['calendar.work']],
+    ['2026-02-30', '2026-03-01', ['calendar.work']],
+    ['', '', ['calendar.work']],
+    ['2026-11-11', '2026-11-11', []]
+  ]) await assert.rejects(card._checkAbsence(first, last, entities));
+  assert.equal(requests, 0);
+  card._hass.states['calendar.offline'] = { state: 'unavailable', attributes: {} };
+  const report = await card._checkAbsence('2026-11-11', '2026-11-11', ['calendar.work', 'calendar.readonly', 'calendar.offline']);
+  assert.equal(report.events.length, 0);
+  assert.equal(report.failures.length, 2);
+  assert.equal(report.failures[0].message, 'Access denied');
+  assert.equal(card._localDateValue(report.end, true), '2026-11-12');
+  dom.window.close();
+});
+
+test('absence dialog lists conflicts from selected calendars, escapes content and clears stale results', async () => {
+  const { card, window, dom } = setup();
+  const requests = [];
+  card._hass.callApi = async (_method, path) => {
+    requests.push(path);
+    return [{ summary: '<img src=x onerror=alert(1)>', start: { date: '2026-11-11' }, end: { date: '2026-11-12' } }];
+  };
+  card.querySelector('[data-action="check-absence"]').click();
+  const form = card.querySelector('dialog form');
+  form.querySelector('[value="calendar.work"]').click();
+  form.dispatchEvent(new window.Event('submit', { cancelable: true }));
+  await tick();
+  const result = card.querySelector('[data-absence-results]');
+  assert.equal(requests.length, 1);
+  assert.ok(requests[0].includes('calendar.readonly?'));
+  assert.equal(result.querySelectorAll('li').length, 1);
+  assert.ok(result.textContent.includes('<img src=x onerror=alert(1)>'));
+  assert.ok(result.textContent.includes('calendar.readonly'));
+  assert.equal(result.querySelector('img'), null);
+  assert.equal(card.querySelector('[data-create-absence]').hidden, false);
+  form.elements.lastDay.value = '2026-11-14';
+  form.elements.lastDay.dispatchEvent(new window.Event('input', { bubbles: true }));
+  assert.equal(result.hidden, true);
+  assert.equal(card.querySelector('[data-create-absence]').hidden, true);
+  dom.window.close();
+});
+
+test('absence dialog shows incomplete checks without claiming the period is clear', async () => {
+  const { card, window, dom } = setup();
+  card._hass.callApi = async () => { throw new Error('<Access denied>'); };
+  card._openAbsenceDialog();
+  card.querySelector('dialog form').dispatchEvent(new window.Event('submit', { cancelable: true }));
+  await tick();
+  const result = card.querySelector('[data-absence-results]');
+  assert.ok(result.textContent.includes('incomplete'));
+  assert.ok(result.textContent.includes('<Access denied>'));
+  assert.ok(!result.textContent.includes('No overlapping'));
+  assert.equal(result.querySelector('access'), null);
+  dom.window.close();
+});
+
+test('absence dates carry into an unsaved multi-day event with an exclusive end', async () => {
+  const { card, window, dom } = setup();
+  let writes = 0;
+  card._hass.callApi = async () => [];
+  card._hass.callService = async () => { writes++; };
+  card._openAbsenceDialog();
+  const form = card.querySelector('dialog form');
+  form.elements.firstDay.value = '2026-12-22';
+  form.elements.lastDay.value = '2026-12-24';
+  form.dispatchEvent(new window.Event('submit', { cancelable: true }));
+  await tick();
+  assert.ok(card.querySelector('[data-absence-results]').textContent.includes('No overlapping'));
+  card.querySelector('[data-create-absence]').click();
+  const eventForm = card.querySelector('dialog form');
+  assert.equal(eventForm.elements.allDay.checked, true);
+  assert.equal(eventForm.elements.start.value, '2026-12-22');
+  assert.equal(eventForm.elements.end.value, '2026-12-25');
+  assert.equal(eventForm.elements.summary.value, '');
+  assert.equal(writes, 0);
+  dom.window.close();
+});
+
+test('absence check works with read-only calendars and translates an open report', async () => {
+  const { card, window, dom } = setup();
+  card.setConfig({ calendars: [{ entity: 'calendar.readonly' }] });
+  card._hass.callApi = async () => [];
+  card.render();
+  assert.equal(card.querySelector('[data-action="add"]').disabled, true);
+  card.querySelector('[data-action="check-absence"]').click();
+  card.querySelector('dialog form').dispatchEvent(new window.Event('submit', { cancelable: true }));
+  await tick();
+  assert.equal(card.querySelector('[data-create-absence]').hidden, true);
+  card.hass = { ...card._hass, locale: { language: 'ru' } };
+  assert.ok(card.querySelector('dialog h2').textContent.includes('Что я пропущу?'));
+  assert.ok(card.querySelector('[data-absence-results]').textContent.includes('нет событий'));
+  assert.equal(card.querySelector('input[name="firstDay"]').value, '2026-11-11');
+  dom.window.close();
+});
+
+test('absence day boundaries follow local calendar days across daylight saving changes', async () => {
+  const { card, dom } = setup();
+  card._hass.callApi = async () => [];
+  for (const [first, last] of [['2026-03-29', '2026-03-30'], ['2026-10-25', '2026-10-26']]) {
+    const report = await card._checkAbsence(first, first, ['calendar.work']);
+    assert.equal(card._localDateValue(report.start, true), first);
+    assert.equal(card._localDateValue(report.end, true), last);
+    if (process.env.TZ === 'Europe/Paris') {
+      assert.equal((report.end - report.start) / 3600000, first.includes('03-29') ? 23 : 25);
+    }
+  }
   dom.window.close();
 });

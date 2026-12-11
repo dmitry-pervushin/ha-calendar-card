@@ -91,9 +91,19 @@ Dates, month names and time labels use `Intl` with the Home Assistant locale. Th
 
 Changing the Home Assistant language updates the card and any open dialog without losing entered values or a prepared plan. All translations are included in `CARD_TRANSLATIONS` inside the single JavaScript file; no additional resources are required.
 
+## Check conflicts over a date range
+
+**What will I miss?** opens a first/last day picker and a calendar checklist. Both dates are inclusive. All Home Assistant `calendar.*` entities are selected initially, including read-only calendars and calendars outside the card configuration. Select the calendars you want to check, then click **Check dates**.
+
+The card fetches overlapping events and lists their titles, dates, times (or All day), and calendars in start-time order. Multi-day events starting before the range are included. Events ending exactly at the start boundary or starting at the exclusive end boundary are excluded.
+
+Unreadable calendars produce an incomplete-check warning with the reason. An incomplete empty result is never reported as a clear period. Changing dates or calendars clears the result. Checking does not write events or decide which commitments you can miss. Check again to pick up later calendar changes.
+
+**Plan an event for these dates** opens the normal creation form with an all-day range that includes the selected last day. Enter a title and confirm creation separately. With no writable calendars, checking remains available and the creation button is hidden.
+
 ## Adding events
 
-On wide screens, the dialog has two columns: event details on the left, calendars and recurrence on the right. Screens up to 640 px use one column. Long calendar lists scroll independently, and action buttons remain visible at the bottom. The footer displays the loaded version: `2026.11.11.3`.
+On wide screens, the dialog has two columns: event details on the left, calendars and recurrence on the right. Screens up to 640 px use one column. Long calendar lists scroll independently, and action buttons remain visible at the bottom. The footer displays the loaded version: `2026.12.01.1`.
 
 The **+** button opens a dialog with multiple destination calendars, a title, start and end, an all-day option, location and description. Only configured calendars that support event creation are available as destinations. The button is disabled when none are available. Inactive recurrence fields do not participate in form validation. Missing or invalid active fields produce a localized message and receive focus.
 

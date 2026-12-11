@@ -91,9 +91,19 @@ Les dates, noms des mois et heures sont formatés avec `Intl` selon la langue de
 
 Changer la langue de Home Assistant met à jour la carte et le dialogue ouvert sans perdre les valeurs saisies ni le plan préparé. Toutes les traductions sont incluses dans `CARD_TRANSLATIONS`, dans l’unique fichier JavaScript ; aucune ressource supplémentaire n’est nécessaire.
 
+## Vérifier les conflits sur une période
+
+Le bouton **« Que vais-je manquer ? »** ouvre le choix du premier et du dernier jour, tous deux inclus, ainsi qu’une liste de calendriers. Toutes les entités `calendar.*` de Home Assistant sont sélectionnées par défaut, y compris les calendriers en lecture seule et ceux qui ne figurent pas dans la configuration de la carte. Sélectionnez les calendriers souhaités, puis cliquez sur **« Vérifier les dates »**.
+
+La carte charge les événements qui chevauchent la période et affiche leur titre, leurs dates, leurs heures (ou « Toute la journée ») et leur calendrier, par ordre de début. Les événements de plusieurs jours commençant avant la période sont inclus. Ceux qui se terminent exactement au début de la période ou commencent à sa borne de fin exclusive sont exclus.
+
+Si un calendrier est inaccessible, le résultat indique que la vérification est incomplète et en donne la raison. Un résultat vide incomplet n’est jamais présenté comme une période libre. Modifier les dates ou les calendriers efface le résultat. La vérification ne crée aucun événement et vous laisse décider quels engagements vous pouvez manquer. Relancez-la pour tenir compte des modifications ultérieures des calendriers.
+
+**« Planifier un événement à ces dates »** ouvre le formulaire habituel avec une période sur la journée entière incluant le dernier jour choisi. Saisissez un titre et confirmez la création séparément. Sans calendrier accessible en écriture, seule la vérification est disponible.
+
 ## Ajouter des événements
 
-Sur un grand écran, le dialogue comporte deux colonnes : les données de l’événement à gauche, les calendriers et les répétitions à droite. Jusqu’à 640 px, une seule colonne est utilisée. Les longues listes de calendriers défilent séparément et les boutons d’action restent visibles en bas. Le pied du dialogue indique la version chargée : `2026.11.11.3`.
+Sur un grand écran, le dialogue comporte deux colonnes : les données de l’événement à gauche, les calendriers et les répétitions à droite. Jusqu’à 640 px, une seule colonne est utilisée. Les longues listes de calendriers défilent séparément et les boutons d’action restent visibles en bas. Le pied du dialogue indique la version chargée : `2026.12.01.1`.
 
 Le bouton **+** ouvre un dialogue permettant de choisir plusieurs calendriers, un titre, un début et une fin, l’option toute la journée, un lieu et une description. Seuls les calendriers configurés qui permettent la création d’événements sont proposés comme destinations. Le bouton est désactivé si aucun n’est disponible. Les champs de répétition inactifs sont exclus de la validation. Un champ actif manquant ou incorrect produit un message traduit et reçoit le focus.
 
